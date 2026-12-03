@@ -1,0 +1,156 @@
+{
+ "renders": {
+  "hero": [
+   1600,
+   1800
+  ],
+  "ext-01": [
+   1600,
+   900
+  ],
+  "ext-02": [
+   1170,
+   1600
+  ],
+  "ext-03": [
+   1600,
+   900
+  ],
+  "ext-04": [
+   1422,
+   1600
+  ],
+  "ext-05": [
+   1600,
+   900
+  ],
+  "ext-06": [
+   1600,
+   900
+  ],
+  "ext-07": [
+   1600,
+   922
+  ],
+  "ext-08": [
+   1600,
+   900
+  ]
+ },
+ "lobby": [
+  {
+   "file": "lobby/01.webp",
+   "n": "1",
+   "w": 1600,
+   "h": 900,
+   "hallway": false
+  },
+  {
+   "file": "lobby/02.webp",
+   "n": "2",
+   "w": 1600,
+   "h": 900,
+   "hallway": false
+  },
+  {
+   "file": "lobby/03.webp",
+   "n": "3",
+   "w": 1600,
+   "h": 900,
+   "hallway": false
+  },
+  {
+   "file": "lobby/04.webp",
+   "n": "4",
+   "w": 1600,
+   "h": 900,
+   "hallway": false
+  },
+  {
+   "file": "lobby/05.webp",
+   "n": "5",
+   "w": 1600,
+   "h": 2060,
+   "hallway": true
+  },
+  {
+   "file": "lobby/06.webp",
+   "n": "6",
+   "w": 1600,
+   "h": 2060,
+   "hallway": true
+  }
+ ],
+ "plans": {
+  "მიშერი": {
+   "plan_2d": "plans/2d/misheri.webp",
+   "plan_3d": "plans/3d/misheri.webp"
+  },
+  "სათი": {
+   "plan_2d": "plans/2d/sati.webp",
+   "plan_3d": "plans/3d/sati.webp"
+  },
+  "იასპი": {
+   "plan_2d": "plans/2d/iaspi.webp",
+   "plan_3d": "plans/3d/iaspi.webp"
+  },
+  "სარდიონი": {
+   "plan_2d": "plans/2d/sardioni.webp",
+   "plan_3d": "plans/3d/sardioni.webp"
+  },
+  "დიანოსი": {
+   "plan_2d": "plans/2d/dianosi.webp",
+   "plan_3d": "plans/3d/dianosi.webp"
+  },
+  "ანდამატი": {
+   "plan_2d": "plans/2d/andamati.webp",
+   "plan_3d": "plans/3d/andamati.webp"
+  },
+  "ბისონი": {
+   "plan_2d": "plans/2d/bisoni.webp",
+   "plan_3d": "plans/3d/bisoni.webp"
+  },
+  "ადიმი": {
+   "plan_2d": "plans/2d/adimi.webp",
+   "plan_3d": "plans/3d/adimi.webp"
+  },
+  "ამარტი": {
+   "plan_2d": "plans/2d/amarti.webp",
+   "plan_3d": "plans/3d/amarti.webp"
+  },
+  "ოტარიდი": {
+   "plan_2d": "plans/2d/otaridi.webp",
+   "plan_3d": "plans/3d/otaridi.webp"
+  },
+  "ზესი": {
+   "plan_2d": "plans/2d/zesi.webp",
+   "plan_3d": "plans/3d/zesi.webp"
+  },
+  "ნიშატი": {
+   "plan_2d": "plans/2d/nishati.webp",
+   "plan_3d": "plans/3d/nishati.webp"
+  },
+  "ბაკმი": {
+   "plan_2d": "plans/2d/bakmi.webp",
+   "plan_3d": "plans/3d/bakmi.webp"
+  },
+  "რომანული": {
+   "plan_2d": "plans/2d/romanuli.webp",
+   "plan_3d": "plans/3d/romanuli.webp"
+  },
+  "ასპიროზი": {
+   "plan_2d": "plans/2d/aspirozi.webp",
+   "plan_3d": "plans/3d/aspirozi.webp"
+  }
+ },
+ "sales": {
+  "floors": 24,
+  "units": 359
+ },
+ "interiors": {
+  "studio": 2,
+  "1br": 3,
+  "2br": 6,
+  "3br": 3
+ }
+}

@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "floorMin": 6,
+  "floorMax": 29,
+  "note": "Hero is the official C003 street render (Exterior / 2024.05.15_Renders by render.ge), facing the Tsereteli Ave facade. The tower polygon runs from the top of floor 29 (the slab under the roof crown, y 220) to the bottom of floor 6 (y 1267); the 24 floor slabs are evenly spaced, about 43.6 px apart. See docs/RENDER-FRAMES.md.",
+  "blockFloorMax": {
+    "MT": 29
+  },
+  "frames": [
+    {
+      "id": "hero",
+      "floorK": 0,
+      "roofLift": 0,
+      "src": "renders/hero.webp",
+      "small": "renders/hero-1280.webp",
+      "thumb": "renders/hero-thumb.webp",
+      "w": 1600,
+      "h": 1800,
+      "stop": true,
+      "placeholder": false,
+      "focal": [
+        0.46,
+        0.42
+      ],
+      "label": {
+        "ka": "საილუსტრაციო ხედი",
+        "en": "Illustrative view",
+        "ru": "Иллюстративный вид"
+      },
+      "blocks": {
+        "MT": [
+          [
+            381,
+            220
+          ],
+          [
+            1097,
+            220
+          ],
+          [
+            1097,
+            1267
+          ],
+          [
+            381,
+            1267
+          ]
+        ]
+      },
+      "edges": {
+        "MT": [
+          [
+            [
+              381,
+              220
+            ],
+            [
+              381,
+              1267
+            ]
+          ],
+          [
+            [
+              1097,
+              220
+            ],
+            [
+              1097,
+              1267
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}
