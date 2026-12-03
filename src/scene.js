@@ -465,10 +465,11 @@ export async function createScene(container, ctx, { weak = false, onPick, onHove
         pts = []; for (let i = 0; i <= n; i++) { const t = th0 + (th1 - th0) * i / n; pts.push([A * Math.cos(t), -B * Math.sin(t)]); }
         for (let i = n; i >= 0; i--) { const t = th0 + (th1 - th0) * i / n; pts.push([ai * Math.cos(t), -bi * Math.sin(t)]); }
       }
-      const geo = extrudeY(pts, y0 + 0.05, FLOOR_H * 0.62, { curveSegments: 1 });
+      // Built at y 0 and lifted by position, so the selected apartment's taller scale grows from its own floor.
+      const geo = extrudeY(pts, 0, FLOOR_H * 0.62, { curveSegments: 1 });
       const base = colorFor(a);
       const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: statusMap(a.status, base), roughness: 0.7, transparent: true, opacity: 0.93 });
-      const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.userData = { kind: 'apt', id: a.id, status: a.status, base };
+      const m = new THREE.Mesh(geo, mat); m.position.y = y0 + 0.05; m.castShadow = true; m.userData = { kind: 'apt', id: a.id, status: a.status, base };
       floorGroup.add(m); aptMeshes.push(m);
     }
     // corridor ring floor
