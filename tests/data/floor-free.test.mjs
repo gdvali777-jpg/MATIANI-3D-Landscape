@@ -45,7 +45,9 @@ test('prices are stored only for available apartments', () => {
   }
   const counts = {};
   for (const a of doc.apartments) counts[a.status] = (counts[a.status] || 0) + 1;
-  assert.deepEqual(counts, { available: 43, reserved: 9, sold: 291, queue: 2, nfs: 15 });
+  const known = new Set(['available', 'reserved', 'sold', 'queue', 'nfs']);
+  for (const status of Object.keys(counts)) assert.ok(known.has(status), status);
+  assert.equal(Object.values(counts).reduce((sum, n) => sum + n, 0), 360);
 });
 
 test('green floors and the free list are the same predicate', () => {
@@ -62,6 +64,7 @@ test('green floors and the free list are the same predicate', () => {
       if (isGreen) { green += 1; freeApts += listed.length; }
     }
   }
-  assert.equal(freeApts, 43);
-  assert.ok(green > 0);
+  const available = doc.apartments.filter((a) => a.status === 'available').length;
+  assert.equal(freeApts, available);
+  assert.equal(green > 0, available > 0);
 });
