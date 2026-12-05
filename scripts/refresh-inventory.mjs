@@ -305,17 +305,7 @@ async function listAll(base, method, params, fetchImpl) {
   throw new Error(`${method}: too many pages`);
 }
 
-/** Read MATIANI apartments (type ბინა) and return rows for applyInventory(). Only list/get methods are called. */
-export async function fetchBitrixRows(webhook, { fetchImpl = fetch, sectionName = SECTION_NAME } = {}) {
-  if (!/^https:\/\/crm\.biograpi\.ge\/rest\//.test(webhook || '')) {
-    throw new Error('BITRIX_WEBHOOK_URL must be a https://crm.biograpi.ge/rest/ inbound webhook');
-  }
-  const sections = await listAll(webhook, 'crm.productsection.list', { order: { ID: 'ASC' }, select: ['ID', 'NAME', 'SECTION_ID', 'CATALOG_ID'] }, fetchImpl);
-  const roots = sections.filter((s) => norm(s.NAME) === norm(sectionName) && (s.SECTION_ID == null || s.SECTION_ID === '' || Number(s.SECTION_ID) === 0));
-  const named = roots.length ? roots : sections.filter((s) => norm(s.NAME) === norm(sectionName));
-  if (!named.length) throw new Error(`Bitrix section ${sectionName} not found`);
-  if (named.length > 1) throw new Error(`more than one ${sectionName} section`);
-  const root = named[0];
+function subtreeIds(sections, root) {
   const ids = new Set([String(root.ID)]);
   for (let grew = true; grew;) {
     grew = false;
@@ -323,36 +313,82 @@ export async function fetchBitrixRows(webhook, { fetchImpl = fetch, sectionName 
       if (!ids.has(String(s.ID)) && ids.has(String(s.SECTION_ID))) { ids.add(String(s.ID)); grew = true; }
     }
   }
-  const props = await listAll(webhook, 'crm.product.property.list', { order: { SORT: 'ASC' }, filter: { CATALOG_ID: root.CATALOG_ID } }, fetchImpl);
-  const byName = {};
-  for (const [field, re] of Object.entries(PROPS)) {
-    const p = props.find((x) => re.test(String(x.NAME || '')));
-    if (!p) throw new Error(`Bitrix property for ${field} not found`);
-    let values = p.VALUES;
-    if (p.PROPERTY_TYPE === 'L' && !values) values = (await call(webhook, 'crm.product.property.get', { id: p.ID }, fetchImpl)).result?.VALUES;
-    byName[field] = { key: `PROPERTY_${p.ID}`, values };
+  return ids;
+}
+
+function enumTable(values) {
+  const map = {};
+  const list = Array.isArray(values) ? values : Object.values(values || {});
+  for (const v of list) {
+    if (!v || typeof v !== 'object') continue;
+    const id = v.ID ?? v.id;
+    if (id == null) continue;
+    map[String(id)] = v.VALUE ?? v.value ?? '';
   }
-  const select = ['PRICE', 'CURRENCY_ID', 'SECTION_ID', ...Object.values(byName).map((p) => p.key)];
-  const rows = [];
-  for (const id of ids) {
-    const sectionId = /^\d+$/.test(String(id)) ? Number(id) : id;
-    const products = await listAll(webhook, 'crm.product.list', { order: { ID: 'ASC' }, filter: { SECTION_ID: sectionId }, select }, fetchImpl);
-    for (const item of products) {
-      const row = { price: item.PRICE, currency: item.CURRENCY_ID || undefined };
-      for (const [field, p] of Object.entries(byName)) {
-        let v = propValue(item[p.key]);
-        if (p.values && v !== '' && v != null) {
-          const table = Array.isArray(p.values)
-            ? Object.fromEntries(p.values.filter((x) => x && x.ID != null).map((x) => [String(x.ID), x]))
-            : p.values;
-          if (table[v]) v = table[v].VALUE ?? table[v];
-        }
-        row[field] = v;
-      }
-      if (norm(row.type) !== norm(APARTMENT_TYPE)) continue;
-      rows.push(row);
+  if (!Array.isArray(values) && values && typeof values === 'object') {
+    for (const [key, v] of Object.entries(values)) {
+      if (!v || typeof v !== 'object') continue;
+      map[String(v.ID ?? v.id ?? key)] = v.VALUE ?? v.value ?? map[String(v.ID ?? v.id ?? key)] ?? '';
     }
   }
+  return map;
+}
+
+/** Read MATIANI apartments (type ბინა) and return rows for applyInventory(). Only list/get methods are called. */
+export async function fetchBitrixRows(webhook, { fetchImpl = fetch, sectionName = SECTION_NAME } = {}) {
+  if (!/^https:\/\/crm\.biograpi\.ge\/rest\//.test(webhook || '')) {
+    throw new Error('BITRIX_WEBHOOK_URL must be a https://crm.biograpi.ge/rest/ inbound webhook');
+  }
+  const sections = await listAll(webhook, 'crm.productsection.list', { order: { ID: 'ASC' }, select: ['ID', 'NAME', 'SECTION_ID', 'CATALOG_ID'] }, fetchImpl);
+  const named = sections.filter((s) => norm(s.NAME) === norm(sectionName));
+  if (!named.length) throw new Error(`Bitrix section ${sectionName} not found`);
+  const select = ['PRICE', 'CURRENCY_ID', 'SECTION_ID', 'PROPERTY_*'];
+  let best = null;
+  for (const root of named) {
+    const ids = subtreeIds(sections, root);
+    const products = [];
+    for (const id of ids) {
+      products.push(...await listAll(webhook, 'crm.product.list', {
+        order: { ID: 'ASC' },
+        filter: { SECTION_ID: String(id) },
+        select,
+      }, fetchImpl));
+    }
+    console.log(`Bitrix candidate section=${root.ID} catalog=${root.CATALOG_ID} subsections=${ids.size} products=${products.length}`);
+    if (!best || products.length > best.products.length) best = { root, ids, products };
+  }
+  const { root, products } = best;
+  if (!products.length) throw new Error(`Bitrix returned no products for ${sectionName}`);
+  let props = await listAll(webhook, 'crm.product.property.list', { order: { SORT: 'ASC' }, filter: { CATALOG_ID: root.CATALOG_ID } }, fetchImpl);
+  if (!props.length) props = await listAll(webhook, 'crm.product.property.list', { order: { SORT: 'ASC' } }, fetchImpl);
+  const byName = {};
+  for (const [field, re] of Object.entries(PROPS)) {
+    const hits = props.filter((x) => re.test(String(x.NAME || '')));
+    hits.sort((a, b) => String(a.NAME || '').trim().length - String(b.NAME || '').trim().length);
+    const p = hits[0];
+    if (!p) throw new Error(`Bitrix property for ${field} not found`);
+    console.log(`Bitrix property ${field}: ${hits.map((x) => `${x.ID}:${String(x.NAME).trim()}`).join(' | ')}`);
+    let values = p.VALUES;
+    if (p.PROPERTY_TYPE === 'L') values = (await call(webhook, 'crm.product.property.get', { id: p.ID }, fetchImpl)).result?.VALUES || values;
+    byName[field] = { id: p.ID, key: `PROPERTY_${p.ID}`, values: enumTable(values), name: p.NAME };
+  }
+  const rows = [];
+  const types = new Set();
+  for (const item of products) {
+    const row = { price: item.PRICE, currency: item.CURRENCY_ID || undefined };
+    for (const [field, p] of Object.entries(byName)) {
+      let v = propValue(item[p.key]);
+      if (v !== '' && v != null && p.values[String(v)] != null && p.values[String(v)] !== '') v = p.values[String(v)];
+      row[field] = v;
+    }
+    if (row.type !== '' && row.type != null) types.add(String(row.type));
+    if (norm(row.type) !== norm(APARTMENT_TYPE)) continue;
+    rows.push(row);
+  }
+  const typeSample = [...types].slice(0, 12).join(' | ') || '(none)';
+  console.log(`Bitrix products ${products.length}, apartments ${rows.length}, types: ${typeSample}`);
+  console.log(`Apartment sample: ${rows.slice(0, 8).map((r) => `floor ${r.floor} number ${r.number} status ${r.status}`).join(' ; ')}`);
+  if (!rows.length) throw new Error(`no products with type ${APARTMENT_TYPE} in ${sectionName} (${products.length} products, types: ${typeSample})`);
   return rows;
 }
 
@@ -387,7 +423,10 @@ async function main(argv) {
   const { doc: next, changes, errors, extras } = applied;
   if (errors.length) {
     console.error(`Not updated (${errors.length} problems):\n- ${errors.slice(0, 30).join('\n- ')}`);
-    if (extras?.length) console.error(`Unmatched Bitrix apartments: ${extras.length}`);
+    if (extras?.length) {
+      console.error(`Unmatched Bitrix apartments: ${extras.length}`);
+      console.error(`Unmatched Bitrix sample: ${extras.slice(0, 12).join(' ; ')}`);
+    }
     return 1;
   }
   const count = (d, s) => d.apartments.filter((a) => a.status === s).length;
