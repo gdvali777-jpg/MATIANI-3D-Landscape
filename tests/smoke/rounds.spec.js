@@ -700,12 +700,21 @@ test('the project card closes with X and reopens from the bar', async ({ page },
   }
 });
 
-test('desktop: the overview stays open and the bar has no Matiani button', async ({ page }, info) => {
+test('desktop: the overview stays open and the bar is menu, Matiani, infrastructure', async ({ page }, info) => {
   test.skip(phone(info), 'desktop only');
   await page.goto('/?view=3d');
-  await expect(page.locator('#project-panel')).toBeHidden();
+  await expect(page.locator('#project-panel')).toBeVisible();
   await expect(page.locator('#intro')).toBeVisible();
   await expect(page.locator('#intro h1')).toContainText('მატიანი');
+  const order = await page.evaluate(() => {
+    const ids = ['layers-toggle', 'project-panel', 'places-btn'];
+    const left = Object.fromEntries(ids.map((id) => [id, document.getElementById(id).getBoundingClientRect().left]));
+    const top = Object.fromEntries(ids.map((id) => [id, document.getElementById(id).getBoundingClientRect().top]));
+    return { left, top };
+  });
+  expect(order.left['layers-toggle']).toBeLessThan(order.left['project-panel']);
+  expect(order.left['project-panel']).toBeLessThan(order.left['places-btn']);
+  expect(Math.abs(order.top['layers-toggle'] - order.top['places-btn'])).toBeLessThan(12);
   await page.locator('#layers-toggle').click();
   await expect(page.locator('#layer-options')).toBeVisible();
 });
