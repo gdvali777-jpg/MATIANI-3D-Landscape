@@ -171,9 +171,10 @@ test('Bitrix REST: MATIANI apartments only, floor and number, read methods only'
     else if (method === 'crm.product.property.list') result = { result: props };
     else if (method === 'crm.product.property.get') {
       result = { result: { VALUES: { 301: { VALUE: 'თავისუფალი' }, 302: { VALUE: 'გაყიდული' }, 401: { VALUE: 'ბინა' }, 402: { VALUE: 'პარკინგი' } } } };
-    } else if (method === 'crm.product.list') {
-      assert.ok(body.filter.SECTION_ID === 10 || body.filter.SECTION_ID === 11, `unexpected section ${body.filter.SECTION_ID}`);
-      const batch = pages[body.filter.SECTION_ID];
+    }     else if (method === 'crm.product.list') {
+      const sid = String(body.filter.SECTION_ID);
+      assert.ok(sid === '10' || sid === '11', `unexpected section ${sid}`);
+      const batch = pages[sid];
       result = batch[body.start ? 1 : 0];
     } else {
       throw new Error(`unexpected ${method}`);
