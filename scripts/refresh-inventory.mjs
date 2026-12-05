@@ -363,13 +363,15 @@ export async function fetchBitrixRows(webhook, { fetchImpl = fetch, sectionName 
   if (!props.length) props = await listAll(webhook, 'crm.product.property.list', { order: { SORT: 'ASC' } }, fetchImpl);
   const byName = {};
   for (const [field, re] of Object.entries(PROPS)) {
-    const p = props.find((x) => re.test(String(x.NAME || '')));
+    const hits = props.filter((x) => re.test(String(x.NAME || '')));
+    hits.sort((a, b) => String(a.NAME || '').trim().length - String(b.NAME || '').trim().length);
+    const p = hits[0];
     if (!p) throw new Error(`Bitrix property for ${field} not found`);
+    console.log(`Bitrix property ${field}: ${hits.map((x) => `${x.ID}:${String(x.NAME).trim()}`).join(' | ')}`);
     let values = p.VALUES;
     if (p.PROPERTY_TYPE === 'L') values = (await call(webhook, 'crm.product.property.get', { id: p.ID }, fetchImpl)).result?.VALUES || values;
     byName[field] = { id: p.ID, key: `PROPERTY_${p.ID}`, values: enumTable(values), name: p.NAME };
   }
-  console.log(`Bitrix fields ${Object.entries(byName).map(([k, p]) => `${k}=${p.id}`).join(' ')}`);
   const rows = [];
   const types = new Set();
   for (const item of products) {
@@ -385,6 +387,7 @@ export async function fetchBitrixRows(webhook, { fetchImpl = fetch, sectionName 
   }
   const typeSample = [...types].slice(0, 12).join(' | ') || '(none)';
   console.log(`Bitrix products ${products.length}, apartments ${rows.length}, types: ${typeSample}`);
+  console.log(`Apartment sample: ${rows.slice(0, 8).map((r) => `floor ${r.floor} number ${r.number} status ${r.status}`).join(' ; ')}`);
   if (!rows.length) throw new Error(`no products with type ${APARTMENT_TYPE} in ${sectionName} (${products.length} products, types: ${typeSample})`);
   return rows;
 }
@@ -420,7 +423,10 @@ async function main(argv) {
   const { doc: next, changes, errors, extras } = applied;
   if (errors.length) {
     console.error(`Not updated (${errors.length} problems):\n- ${errors.slice(0, 30).join('\n- ')}`);
-    if (extras?.length) console.error(`Unmatched Bitrix apartments: ${extras.length}`);
+    if (extras?.length) {
+      console.error(`Unmatched Bitrix apartments: ${extras.length}`);
+      console.error(`Unmatched Bitrix sample: ${extras.slice(0, 12).join(' ; ')}`);
+    }
     return 1;
   }
   const count = (d, s) => d.apartments.filter((a) => a.status === s).length;
