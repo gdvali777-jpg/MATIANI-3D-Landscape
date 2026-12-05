@@ -2085,16 +2085,77 @@ function poiShown(p) {
   if (!enabledCats.has(p.cat)) return false;
   return !nearestOnly || defaultIds.has(p.id);
 }
+function clearInfraAnchor(wrap) {
+  wrap.classList.remove('is-render-anchor');
+  wrap.style.position = '';
+  wrap.style.left = '';
+  wrap.style.top = '';
+  wrap.style.right = '';
+  wrap.style.bottom = '';
+  wrap.style.transform = '';
+  wrap.style.zIndex = '';
+  wrap.style.visibility = '';
+}
+function alignRenderInfra() {
+  const wrap = document.querySelector('.places-wrap');
+  const phone = document.querySelector('#call-fab-btn');
+  const fab = document.querySelector('#call-fab');
+  const spin = document.querySelector('.render-spin');
+  if (!wrap || !phone || !fab || !app.classList.contains('is-render')) return;
+  if (spin) spin.style.bottom = '';
+  if (fab.dataset.infraShift) { fab.style.left = ''; delete fab.dataset.infraShift; }
+  const pr = phone.getBoundingClientRect();
+  const hidden = getComputedStyle(phone).display === 'none' || pr.width < 2 || getComputedStyle(fab).visibility === 'hidden';
+  if (hidden) { wrap.style.visibility = 'hidden'; return; }
+  const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--edge')) || 8;
+  wrap.style.visibility = '';
+  wrap.style.position = 'fixed';
+  wrap.style.zIndex = '12';
+  wrap.style.right = 'auto';
+  wrap.style.bottom = 'auto';
+  wrap.style.transform = 'none';
+  wrap.style.left = `${edge}px`;
+  wrap.style.top = '0px';
+  const h = wrap.getBoundingClientRect().height || 44;
+  const cy = pr.top + pr.height / 2;
+  wrap.style.top = `${cy - h / 2}px`;
+  const b = wrap.getBoundingClientRect();
+  const phoneNow = phone.getBoundingClientRect();
+  const beside = b.right > phoneNow.left - 1 && phoneNow.right > b.left + 1 && b.bottom > phoneNow.top + 1 && phoneNow.bottom > b.top + 1;
+  if (beside) {
+    const shift = b.right + 10 - phoneNow.left;
+    const cs = getComputedStyle(fab);
+    const left = parseFloat(cs.left);
+    if (Number.isFinite(left)) {
+      fab.style.left = `${left + shift}px`;
+      fab.dataset.infraShift = '1';
+    }
+  }
+  if (spin && !spin.hidden && getComputedStyle(spin).display !== 'none') {
+    const s = spin.getBoundingClientRect();
+    const btn = wrap.getBoundingClientRect();
+    const overlap = btn.right > s.left + 1 && s.right > btn.left + 1 && btn.bottom > s.top + 1 && s.bottom > btn.top + 1;
+    if (overlap) {
+      const nextTop = btn.bottom + 8;
+      const bottom = window.innerHeight - nextTop - s.height;
+      spin.style.bottom = `${Math.max(edge, bottom)}px`;
+    }
+  }
+}
 function placeInfraButton() {
   const wrap = document.querySelector('.places-wrap');
   const layers = document.querySelector('#layers');
-  const picker = document.querySelector('#block-picker');
-  if (!wrap || !layers || !picker) return;
+  if (!wrap || !layers) return;
+  clearInfraAnchor(wrap);
   if (app.classList.contains('is-render')) {
-    const menu = picker.querySelector('#block-menu-root');
-    if (menu) menu.after(wrap);
-    else picker.appendChild(wrap);
+    app.appendChild(wrap);
+    wrap.classList.add('is-render-anchor');
+    alignRenderInfra();
   } else {
+    const fab = document.querySelector('#call-fab');
+    if (fab) { fab.style.left = ''; delete fab.dataset.infraShift; }
+    const spin = document.querySelector('.render-spin');
+    if (spin) spin.style.bottom = '';
     const project = document.querySelector('#project-panel');
     if (project) project.after(wrap);
     else layers.appendChild(wrap);
@@ -2348,6 +2409,7 @@ async function openRender() {
   }
   blockMenu?.refresh();
   paintPlaceCards();
+  alignRenderInfra();
   $('#loading').classList.add('done');
 }
 async function leaveRender() {
@@ -2415,6 +2477,9 @@ async function boot() {
   app.classList.add('render-armed');
   if (renderMode) app.classList.add('is-render');
   placeInfraButton();
+  window.addEventListener('resize', alignRenderInfra);
+  const fab = document.querySelector('#call-fab');
+  if (fab && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => alignRenderInfra()).observe(fab);
   applyI18n();
   ctxPromise = fetch(`${BASE}data/context.json`).then((r) => r.json());
   state.doc = await loadApartments(BASE);
