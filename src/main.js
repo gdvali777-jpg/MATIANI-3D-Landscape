@@ -2085,15 +2085,69 @@ function poiShown(p) {
   if (!enabledCats.has(p.cat)) return false;
   return !nearestOnly || defaultIds.has(p.id);
 }
+function clearInfraAnchor(wrap) {
+  wrap.classList.remove('is-render-anchor');
+  wrap.style.position = '';
+  wrap.style.left = '';
+  wrap.style.top = '';
+  wrap.style.right = '';
+  wrap.style.bottom = '';
+  wrap.style.transform = '';
+  wrap.style.zIndex = '';
+  wrap.style.visibility = '';
+}
+function alignRenderInfra() {
+  const wrap = document.querySelector('.places-wrap');
+  const phone = document.querySelector('#call-fab-btn');
+  const fab = document.querySelector('#call-fab');
+  if (!wrap || !phone || !fab || !app.classList.contains('is-render')) return;
+  const pr = phone.getBoundingClientRect();
+  const fr = fab.getBoundingClientRect();
+  const hidden = getComputedStyle(phone).display === 'none' || pr.width < 2 || getComputedStyle(fab).visibility === 'hidden';
+  if (hidden) { wrap.style.visibility = 'hidden'; return; }
+  wrap.style.visibility = '';
+  wrap.style.position = 'fixed';
+  wrap.style.zIndex = '12';
+  wrap.style.right = 'auto';
+  wrap.style.bottom = 'auto';
+  const gap = 10;
+  const margin = 8;
+  const cx = pr.left + pr.width / 2;
+  wrap.style.left = `${cx}px`;
+  wrap.style.top = `${fr.top - gap}px`;
+  wrap.style.transform = 'translate(-50%, -100%)';
+  const b = wrap.getBoundingClientRect();
+  let dx = 0;
+  if (b.left < margin) dx += margin - b.left;
+  const block = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    const t = el.getBoundingClientRect();
+    if (t.width < 2 || t.height < 2) return;
+    const vertical = b.bottom > t.top + 1 && b.top < t.bottom - 1;
+    if (!vertical) return;
+    const right = b.right + dx;
+    const left = b.left + dx;
+    if (right <= t.left - margin || left >= t.right + margin) return;
+    if (cx < t.left + t.width / 2) dx -= right - (t.left - margin);
+    else dx += (t.right + margin) - left;
+  };
+  block('.tools');
+  block('.render-spin');
+  block('#map-share');
+  if (dx) wrap.style.left = `${cx + dx}px`;
+}
 function placeInfraButton() {
   const wrap = document.querySelector('.places-wrap');
   const layers = document.querySelector('#layers');
-  const picker = document.querySelector('#block-picker');
-  if (!wrap || !layers || !picker) return;
+  if (!wrap || !layers) return;
+  clearInfraAnchor(wrap);
   if (app.classList.contains('is-render')) {
-    const menu = picker.querySelector('#block-menu-root');
-    if (menu) menu.after(wrap);
-    else picker.appendChild(wrap);
+    app.appendChild(wrap);
+    wrap.classList.add('is-render-anchor');
+    alignRenderInfra();
   } else {
     const project = document.querySelector('#project-panel');
     if (project) project.after(wrap);
@@ -2348,6 +2402,7 @@ async function openRender() {
   }
   blockMenu?.refresh();
   paintPlaceCards();
+  alignRenderInfra();
   $('#loading').classList.add('done');
 }
 async function leaveRender() {
@@ -2415,6 +2470,9 @@ async function boot() {
   app.classList.add('render-armed');
   if (renderMode) app.classList.add('is-render');
   placeInfraButton();
+  window.addEventListener('resize', alignRenderInfra);
+  const fab = document.querySelector('#call-fab');
+  if (fab && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => alignRenderInfra()).observe(fab);
   applyI18n();
   ctxPromise = fetch(`${BASE}data/context.json`).then((r) => r.json());
   state.doc = await loadApartments(BASE);
