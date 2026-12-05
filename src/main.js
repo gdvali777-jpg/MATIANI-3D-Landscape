@@ -1902,7 +1902,7 @@ function paintIsoPois() {
   const root = $('#isometry-view');
   if (!box || !root) return;
   const hideAll = app.classList.contains('hide-labels') || app.classList.contains('is-render') || renderMode;
-  const rows = POIS.filter((p) => enabledCats.has(p.cat));
+  const rows = POIS.filter((p) => poiShown(p));
   box.hidden = hideAll || !rows.length;
   if (box.hidden) { closePoiPop(); return; }
   const L = getLang();
@@ -1984,7 +1984,11 @@ document.querySelectorAll('[data-layer]').forEach((i) => i.addEventListener('cha
   if (i.dataset.layer === 'labels') {
     app.classList.toggle('hide-labels', !i.checked);
     if (!i.checked) enabledCats.clear();
-    else placeCats().forEach((c) => { if (['metro', 'school', 'bus', 'church'].includes(c)) enabledCats.add(c); });
+    else {
+      nearestOnly = true;
+      enabledCats.clear();
+      for (const p of DEFAULT_PLACES) enabledCats.add(p.cat);
+    }
     paintPlaces();
     syncPoi();
   } else state.scene?.setLayer(i.dataset.layer, i.checked);
@@ -2064,7 +2068,38 @@ function showHint() {
 function hasWebGL() { return !!(window.WebGL2RenderingContext || window.WebGLRenderingContext); }
 
 const PLACE_ORDER = ['school', 'park', 'kinder', 'health', 'shop', 'bus', 'metro', 'bank', 'church'];
-const enabledCats = new Set(['metro', 'school', 'bus', 'church']);
+function nearestPlaces(list, n = 3) {
+  const best = new Map();
+  for (const p of list) {
+    const cur = best.get(p.cat);
+    if (!cur || (p.m ?? Infinity) < (cur.m ?? Infinity)) best.set(p.cat, p);
+  }
+  return [...best.values()].sort((a, b) => (a.m ?? Infinity) - (b.m ?? Infinity)).slice(0, n);
+}
+// On load the model marks the nearest place in each of the three closest categories.
+const DEFAULT_PLACES = nearestPlaces(POIS, 3);
+const defaultIds = new Set(DEFAULT_PLACES.map((p) => p.id));
+let nearestOnly = true;
+const enabledCats = new Set(DEFAULT_PLACES.map((p) => p.cat));
+function poiShown(p) {
+  if (!enabledCats.has(p.cat)) return false;
+  return !nearestOnly || defaultIds.has(p.id);
+}
+function placeInfraButton() {
+  const wrap = document.querySelector('.places-wrap');
+  const layers = document.querySelector('#layers');
+  const picker = document.querySelector('#block-picker');
+  if (!wrap || !layers || !picker) return;
+  if (app.classList.contains('is-render')) {
+    const menu = picker.querySelector('#block-menu-root');
+    if (menu) menu.after(wrap);
+    else picker.appendChild(wrap);
+  } else {
+    const project = document.querySelector('#project-panel');
+    if (project) project.after(wrap);
+    else layers.appendChild(wrap);
+  }
+}
 let placesOpen = false;
 let placesListOpen = false;
 // Render view has no map to pin places on, so the chosen categories show as cards over the still.
@@ -2103,14 +2138,14 @@ function paintPlaces() {
   }
   list.hidden = !placesListOpen;
   const L = getLang();
-  const rows = POIS.filter((p) => enabledCats.has(p.cat));
+  const rows = POIS.filter((p) => poiShown(p));
   list.innerHTML = rows.map((p) => `<li><button type="button" data-poi="${p.id}"><i class="poi-ico">${POI_ICON[p.cat] || ''}</i><span>${esc(p[L])}</span><small>${p.min} ${esc(t('walk'))}</small></button></li>`).join('');
   paintPlaceCards();
 }
 function paintPlaceCards() {
   const box = $('#render-places');
   if (!box) return;
-  const rows = POIS.filter((p) => enabledCats.has(p.cat));
+  const rows = POIS.filter((p) => poiShown(p));
   const show = renderMode && placeCardsOn && rows.length > 0;
   box.hidden = !show;
   if (!show) { box.innerHTML = ''; return; }
@@ -2128,7 +2163,7 @@ function syncPoi() {
   const hideAll = app.classList.contains('hide-labels');
   labelEls.forEach(({ el, poi }) => {
     if (!poi) return;
-    const on = enabledCats.has(poi.cat) && !hideAll;
+    const on = poiShown(poi) && !hideAll;
     el.hidden = !on;
     el.classList.toggle('poi-on', on);
   });
@@ -2235,6 +2270,7 @@ $('#places-cats')?.addEventListener('click', (e) => {
   const b = e.target.closest('[data-cat]');
   if (!b) return;
   const cat = b.dataset.cat;
+  nearestOnly = false;
   if (cat === 'all') {
     const cats = placeCats();
     const allOn = cats.every((c) => enabledCats.has(c));
@@ -2284,6 +2320,7 @@ function renderHooks() {
 async function openRender() {
   renderMode = true;
   app.classList.add('is-render', 'render-armed');
+  placeInfraButton();
   closePoiPop();
   paintIsoPois();
   $('#viewport').tabIndex = -1;
@@ -2318,6 +2355,7 @@ async function leaveRender() {
   renderMode = false;
   $('#viewport').tabIndex = 0;
   app.classList.remove('is-render');
+  placeInfraButton();
   app.classList.add('render-armed');
   document.documentElement.classList.remove('boot-render');
   const carried = renderApi?.block() || state.tower || null;
@@ -2376,6 +2414,7 @@ async function boot() {
   renderMode = !wants3D(params);
   app.classList.add('render-armed');
   if (renderMode) app.classList.add('is-render');
+  placeInfraButton();
   applyI18n();
   ctxPromise = fetch(`${BASE}data/context.json`).then((r) => r.json());
   state.doc = await loadApartments(BASE);
