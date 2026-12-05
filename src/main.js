@@ -2100,44 +2100,47 @@ function alignRenderInfra() {
   const wrap = document.querySelector('.places-wrap');
   const phone = document.querySelector('#call-fab-btn');
   const fab = document.querySelector('#call-fab');
+  const spin = document.querySelector('.render-spin');
   if (!wrap || !phone || !fab || !app.classList.contains('is-render')) return;
+  if (spin) spin.style.bottom = '';
+  if (fab.dataset.infraShift) { fab.style.left = ''; delete fab.dataset.infraShift; }
   const pr = phone.getBoundingClientRect();
-  const fr = fab.getBoundingClientRect();
   const hidden = getComputedStyle(phone).display === 'none' || pr.width < 2 || getComputedStyle(fab).visibility === 'hidden';
   if (hidden) { wrap.style.visibility = 'hidden'; return; }
+  const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--edge')) || 8;
   wrap.style.visibility = '';
   wrap.style.position = 'fixed';
   wrap.style.zIndex = '12';
   wrap.style.right = 'auto';
   wrap.style.bottom = 'auto';
-  const gap = 10;
-  const margin = 8;
-  const cx = pr.left + pr.width / 2;
-  wrap.style.left = `${cx}px`;
-  wrap.style.top = `${fr.top - gap}px`;
-  wrap.style.transform = 'translate(-50%, -100%)';
+  wrap.style.transform = 'none';
+  wrap.style.left = `${edge}px`;
+  wrap.style.top = '0px';
+  const h = wrap.getBoundingClientRect().height || 44;
+  const cy = pr.top + pr.height / 2;
+  wrap.style.top = `${cy - h / 2}px`;
   const b = wrap.getBoundingClientRect();
-  let dx = 0;
-  if (b.left < margin) dx += margin - b.left;
-  const block = (sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return;
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return;
-    const t = el.getBoundingClientRect();
-    if (t.width < 2 || t.height < 2) return;
-    const vertical = b.bottom > t.top + 1 && b.top < t.bottom - 1;
-    if (!vertical) return;
-    const right = b.right + dx;
-    const left = b.left + dx;
-    if (right <= t.left - margin || left >= t.right + margin) return;
-    if (cx < t.left + t.width / 2) dx -= right - (t.left - margin);
-    else dx += (t.right + margin) - left;
-  };
-  block('.tools');
-  block('.render-spin');
-  block('#map-share');
-  if (dx) wrap.style.left = `${cx + dx}px`;
+  const phoneNow = phone.getBoundingClientRect();
+  const beside = b.right > phoneNow.left - 1 && phoneNow.right > b.left + 1 && b.bottom > phoneNow.top + 1 && phoneNow.bottom > b.top + 1;
+  if (beside) {
+    const shift = b.right + 10 - phoneNow.left;
+    const cs = getComputedStyle(fab);
+    const left = parseFloat(cs.left);
+    if (Number.isFinite(left)) {
+      fab.style.left = `${left + shift}px`;
+      fab.dataset.infraShift = '1';
+    }
+  }
+  if (spin && !spin.hidden && getComputedStyle(spin).display !== 'none') {
+    const s = spin.getBoundingClientRect();
+    const btn = wrap.getBoundingClientRect();
+    const overlap = btn.right > s.left + 1 && s.right > btn.left + 1 && btn.bottom > s.top + 1 && s.bottom > btn.top + 1;
+    if (overlap) {
+      const nextTop = btn.bottom + 8;
+      const bottom = window.innerHeight - nextTop - s.height;
+      spin.style.bottom = `${Math.max(edge, bottom)}px`;
+    }
+  }
 }
 function placeInfraButton() {
   const wrap = document.querySelector('.places-wrap');
@@ -2149,6 +2152,10 @@ function placeInfraButton() {
     wrap.classList.add('is-render-anchor');
     alignRenderInfra();
   } else {
+    const fab = document.querySelector('#call-fab');
+    if (fab) { fab.style.left = ''; delete fab.dataset.infraShift; }
+    const spin = document.querySelector('.render-spin');
+    if (spin) spin.style.bottom = '';
     const project = document.querySelector('#project-panel');
     if (project) project.after(wrap);
     else layers.appendChild(wrap);
