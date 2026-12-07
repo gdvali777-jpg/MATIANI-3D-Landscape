@@ -108,9 +108,19 @@ jobs:
       - name: Merge the inventory pull request and deploy
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PR_URL: ${{ needs.refresh.outputs.pr }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR_URL" --squash --delete-branch
+          number="${PR_URL##*/}"
+          merged=$(gh api "repos/${GH_REPO}/pulls/${number}" --jq .merged)
+          if [ "$merged" != "true" ]; then
+            gh api --method PUT "repos/${GH_REPO}/pulls/${number}/merge" \
+              -f merge_method=squash \
+              -f commit_title="Refresh Matiani inventory from Bitrix" \
+              -f commit_message="Automated inventory refresh. The only file is public/data/apartments.json."
+          fi
+          branch=$(gh api "repos/${GH_REPO}/pulls/${number}" --jq .head.ref)
+          gh api --method DELETE "repos/${GH_REPO}/git/refs/heads/${branch}" || true
           # A merge made with the workflow token does not start other workflows, so start the deploy here.
           gh workflow run pages.yml --ref main
