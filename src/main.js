@@ -128,6 +128,7 @@ function clearRenderSelection() {
   syncHistory();
 }
 let ctxPromise = null;
+let sceneBoot = null;
 let histRender = false;
 let returnHomeToRender = false;
 // Render is the landing. 3D opens only for ?view=3d or a link that names a 3D-only target.
@@ -736,6 +737,7 @@ function setView(v, opts = {}) {
     if (v === 'block' || v === 'floor') renderApi?.setBlock(state.tower || null);
     else renderApi?.setBlock(null);
   }
+  app.classList.toggle('is-render-plan', !!(renderMode && v === 'floor' && state.scene));
   if (renderMode && v === 'intro') {
     closeRenderSheet();
     renderCrumbs();
@@ -761,8 +763,8 @@ function setView(v, opts = {}) {
   showOnly(v === 'intro' ? 'intro' : 'explorer');
   renderCrumbs(); renderExplorer();
   const body = $('#explorer-body'); if (body) body.scrollTop = 0;
-  // On a phone the open floor sheet covers the 3D plan. Start it peeked so the plan is visible.
-  if (!renderMode && v === 'floor' && (enteringFloor || fromPop) && matchMedia('(max-width: 819px)').matches) collapseSheet();
+  // On a phone the open floor sheet covers the plan. Start it peeked so the plan is visible.
+  if (v === 'floor' && (enteringFloor || fromPop) && matchMedia('(max-width: 819px)').matches) collapseSheet();
   syncHistory();
   blockMenu?.refresh();
   markTowerBadges();
@@ -2406,7 +2408,15 @@ function renderHooks() {
       if (!$('#filters').hidden) renderFilters();
     },
     resetFilters() { state.filters = defaultFilters(); renderExplorer(); recolor(); if (!$('#filters').hidden) renderFilters(); },
-    onFloor(id, floor) { setView('floor', { tower: id, floor }); },
+    onFloor(id, floor) {
+      setView('floor', { tower: id, floor });
+      // The render photo has no floor drawing. Open the same 3D plan the model uses.
+      if (renderMode && !state.scene && !sceneBoot) {
+        sceneBoot = start3D(bootQuery, ctxPromise)
+          .catch((e) => { if (isChunkError(e)) recoverChunk(); })
+          .finally(() => { sceneBoot = null; });
+      }
+    },
     onRoof(id) { openRoof(id); },
     onSoon(id) { setView('block', { tower: id }); },
     showFloors() { $('#explorer').hidden = false; renderExplorer(); },
@@ -2454,7 +2464,7 @@ async function leaveRender() {
   returnHomeToRender = true;
   renderMode = false;
   $('#viewport').tabIndex = 0;
-  app.classList.remove('is-render');
+  app.classList.remove('is-render', 'is-render-plan');
   placeInfraButton();
   app.classList.add('render-armed');
   document.documentElement.classList.remove('boot-render');
