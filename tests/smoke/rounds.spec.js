@@ -109,6 +109,8 @@ test('the floor list stays available', async ({ page }) => {
 
 test('the last apartment row stays inside the list', async ({ page }) => {
   await page.goto('/?view=floor&tower=MT&floor=14');
+  await expect(page.locator('#explorer')).not.toContainText('განახლებულია');
+  await expect(page.locator('#explorer')).not.toContainText('Information updated');
   const last = page.locator('#explorer .apt-list > *').last();
   await expect(last).toBeAttached();
   await last.scrollIntoViewIfNeeded();
@@ -355,6 +357,9 @@ test('apartment card links the official floor and apartment PDFs', async ({ page
   await expect(floor).toBeVisible({ timeout: 50000 });
   await expect(floor).toHaveAttribute('href', /plans\/sales\/floor-14\.pdf/);
   await expect(unit).toHaveAttribute('href', /plans\/sales\/unit-122\.pdf/);
+  await expect(page.locator('#apt-card')).not.toContainText('განახლებულია');
+  await expect(page.locator('#apt-card')).not.toContainText('Information updated');
+  await expect(page.locator('#apt-card')).not.toContainText('Информация обновлена');
   await page.goto('/?apt=MT-06-001');
   await expect(page.locator('#apt-card h2')).toContainText('1', { timeout: 20000 });
   await expect(page.locator('#apt-card a.plan-pdf[data-kind="floor"]')).toBeVisible();
