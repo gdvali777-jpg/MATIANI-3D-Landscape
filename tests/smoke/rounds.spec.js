@@ -132,6 +132,11 @@ test('desktop: a floor tap opens that floor and does not zoom', async ({ page },
   await clickFloor(page, '10');
   await expect(page.locator('#floor-range')).toBeHidden();
   await expect(page.locator('#explorer .eyebrow')).toContainText('სართული 10');
+  await expect(page.locator('#app')).toHaveClass(/is-render-plan/);
+  await page.waitForFunction(() => {
+    const s = window.__matiani?.S?.cutawayState?.();
+    return s && s.id === 'MT' && s.floor === 10 && s.roof === false && s.apts > 0;
+  }, null, { timeout: 50000 });
 });
 
 async function scenePoint(page, block, floor) {
@@ -214,6 +219,11 @@ test('phone render: first tap zooms a 10-floor range, second tap opens that floo
   await clickFloor(page, '14');
   await expect(page.locator('#explorer .eyebrow')).toContainText('სართული 14');
   await expect(page.locator('#explorer .eyebrow')).not.toContainText('სართული 15');
+  await expect(page.locator('#app')).toHaveClass(/is-render-plan/);
+  await page.waitForFunction(() => {
+    const s = window.__matiani?.S?.cutawayState?.();
+    return s && s.floor === 14 && s.roof === false && s.apts > 0;
+  }, null, { timeout: 50000 });
 });
 
 test('phone render: a downward swipe moves the range to lower floors', async ({ page }, info) => {
