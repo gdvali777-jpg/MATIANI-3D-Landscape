@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applyInventory, fetchBitrixRows, patchRaw, aptId, READ_METHODS } from '../../scripts/refresh-inventory.mjs';
+import { slotFor, alreadyRefreshed } from '../../scripts/refresh-slot.mjs';
 
 const scriptUrl = new URL('../../scripts/refresh-inventory.mjs', import.meta.url);
 const dataUrl = new URL('../../public/data/apartments.json', import.meta.url);
@@ -13,13 +14,36 @@ const raw = readFileSync(dataUrl, 'utf8');
 const doc = JSON.parse(raw);
 
 const LABEL = { available: 'თავისუფალი', reserved: 'დაჯავშნილი', sold: 'გაყიდული', queue: 'ჯავშნის რიგი', nfs: 'NFS' };
-const asIs = () => doc.apartments.map((a) => ({
+const asIs = (source = doc) => source.apartments.map((a) => ({
   floor: a.floor,
   number: a.number,
   status: LABEL[a.status],
   price: a.price_usd ?? 150000,
   type: 'ბინა',
 }));
+
+function fixtureApt(n, status, price) {
+  const area = 40 + n;
+  const apt = {
+    id: aptId(6, n), block: 'MT', floor: 6, number: String(n), status, area_m2: area,
+    slot: { from: 0, to: 1 }, type_key: 'P', outline: [[0, 0], [1, 0]],
+  };
+  if (price != null) {
+    apt.price_usd = price;
+    apt.price_per_m2_usd = Math.round((price / area) * 100) / 100;
+  }
+  return apt;
+}
+function fixture(statuses = ['sold', 'available', 'sold', 'reserved', 'nfs', 'queue']) {
+  return {
+    apartments: statuses.map((status, i) => fixtureApt(i + 1, status, status === 'available' ? 100000 : null)),
+    meta: {
+      updated: '2020-01-01',
+      notes: ['n', 'Status and list price are the Bitrix24 catalog snapshot of 2020-01-01 10:00 Asia/Tbilisi. Prices are stored only for available apartments.'],
+      site_snapshot: { date: '2020-01-01', time: '10:00', note: 'keep-me' },
+    },
+  };
+}
 
 test('site ids are the floor and the apartment number', () => {
   assert.equal(aptId(6, 1), 'MT-06-001');
@@ -35,7 +59,8 @@ test('unchanged catalog: no changes', () => {
 });
 
 test('status and price change; no price on sold, reserved, nfs or queue', () => {
-  const rows = asIs();
+  const base = fixture();
+  const rows = asIs(base);
   const sold = rows.find((r) => r.status === LABEL.available);
   sold.status = LABEL.sold;
   sold.price = 999999;
@@ -48,7 +73,7 @@ test('status and price change; no price on sold, reserved, nfs or queue', () => 
   const held = rows.find((r) => r !== sold && r !== freed && r !== queued && r.status === LABEL.sold);
   held.status = LABEL.nfs;
   held.price = 777777;
-  const { doc: next, changes, errors } = applyInventory(doc, rows, { date: '2030-01-01' });
+  const { doc: next, changes, errors } = applyInventory(base, rows, { date: '2030-01-01', maxChange: 1 });
   assert.deepEqual(errors, []);
   assert.equal(changes.length, 4);
   const freedApt = next.apartments.find((x) => x.id === aptId(freed.floor, freed.number));
@@ -62,20 +87,49 @@ test('status and price change; no price on sold, reserved, nfs or queue', () => 
   assert.equal(next.meta.site_snapshot.date, '2030-01-01');
   assert.equal(next.meta.site_snapshot.time, undefined);
   assert.match(next.meta.notes[1], /2030-01-01 Asia\/Tbilisi/);
-  assert.deepEqual(next.apartments.map((x) => [x.id, x.area_m2, x.slot, x.type_key, x.outline]), doc.apartments.map((x) => [x.id, x.area_m2, x.slot, x.type_key, x.outline]));
+  assert.deepEqual(next.apartments.map((x) => [x.id, x.area_m2, x.slot, x.type_key, x.outline]), base.apartments.map((x) => [x.id, x.area_m2, x.slot, x.type_key, x.outline]));
+});
+
+test('a catalog with no queue apartments can still change a status', () => {
+  const base = fixture(['available', 'sold', 'nfs']);
+  const rows = asIs(base);
+  const sold = rows.find((r) => r.status === LABEL.sold);
+  sold.status = LABEL.available;
+  sold.price = 22222;
+  const result = applyInventory(base, rows, { date: '2030-01-02', time: '22:00', maxChange: 1 });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.doc.apartments.some((a) => a.status === 'queue'), false);
+  assert.equal(result.doc.apartments.some((a) => a.status === 'sold' && a.price_usd != null), false);
+});
+
+test('a same-day status change still writes the snapshot clock', () => {
+  const base = fixture(['sold', 'available']);
+  base.meta.updated = '2030-04-01';
+  base.meta.site_snapshot.date = '2030-04-01';
+  base.meta.site_snapshot.time = '10:00';
+  const rows = asIs(base);
+  const one = rows.find((r) => r.status === LABEL.sold);
+  one.status = LABEL.available;
+  one.price = 1000;
+  const result = applyInventory(base, rows, { date: '2030-04-01', time: '22:05', maxChange: 1 });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.doc.meta.updated, '2030-04-01');
+  assert.equal(result.doc.meta.site_snapshot.date, '2030-04-01');
+  assert.equal(result.doc.meta.site_snapshot.time, '22:05');
 });
 
 test('a one-cent difference is a price change; sub-cent noise is not', () => {
-  const rows = asIs();
+  const base = fixture(['available', 'sold']);
+  const rows = asIs(base);
   const av = rows.find((r) => r.status === LABEL.available);
   av.price = av.price + 0.004;
-  const noise = applyInventory(doc, rows);
+  const noise = applyInventory(base, rows);
   assert.deepEqual(noise.errors, []);
   assert.equal(noise.changes.length, 0);
   av.price = Number(av.price) + 0.01;
-  const moved = applyInventory(doc, rows);
+  const moved = applyInventory(base, rows);
   assert.equal(moved.changes.length, 1);
-  assert.equal(moved.changes[0].to.price, Math.round((Number(doc.apartments.find((a) => a.id === aptId(av.floor, av.number)).price_usd) + 0.014) * 100) / 100);
+  assert.equal(moved.changes[0].to.price, Math.round((Number(base.apartments.find((a) => a.id === aptId(av.floor, av.number)).price_usd) + 0.014) * 100) / 100);
 });
 
 test('parking and other types are ignored; an extra apartment is not added', () => {
@@ -93,30 +147,33 @@ test('refuses: missing apartment, duplicate, unknown status, available without p
   assert.match(missing.errors.join(), /missing in Bitrix/);
   assert.equal(missing.doc, doc);
 
-  const rows = asIs();
+  const sample = fixture();
+  const rows = asIs(sample);
   rows.push({ ...rows[0] });
-  rows[1].status = 'რაღაც';
+  rows[rows.length - 2].status = 'რაღაც';
   const av = rows.find((r) => r.status === LABEL.available);
   av.price = '';
-  const bad = applyInventory(doc, rows);
+  const bad = applyInventory(sample, rows);
   const e = bad.errors.join('\n');
   assert.match(e, /duplicate/);
   assert.match(e, /unknown status/);
   assert.match(e, /available without price/);
-  assert.equal(bad.doc, doc);
+  assert.equal(bad.doc, sample);
 });
 
 test('refuses a mass status change above the limit', () => {
-  const rows = asIs();
+  const base = fixture();
+  const rows = asIs(base);
   rows[0].status = rows[0].status === LABEL.sold ? LABEL.available : LABEL.sold;
-  const r = applyInventory(doc, rows, { maxChange: 0 });
+  const r = applyInventory(base, rows, { maxChange: 0 });
   assert.match(r.errors.join(), /refusing/);
-  assert.equal(r.doc, doc);
+  assert.equal(r.doc, base);
 });
 
 test('the raw file changes only the touched apartment and the snapshot stamp', () => {
   const rows = asIs();
   const target = rows.find((r) => r.floor === 6 && Number(r.number) === 1);
+  assert.ok(target, 'floor 6 apartment 1 is missing from the catalog');
   target.status = LABEL.available;
   target.price = 101000.5;
   const applied = applyInventory(doc, rows, { date: '2030-06-01', time: '10:00' });
@@ -203,10 +260,41 @@ test('the script allows only list and get methods and stores no secret', () => {
   assert.doesNotMatch(source, /\/rest\/\d+\/[A-Za-z0-9]{8,}/);
   const workflow = readFileSync(workflowUrl, 'utf8');
   assert.match(workflow, /cron:\s*'0 6,18 \* \* \* 1-6'|cron:\s*'0 6,18 \* \* 1-6'/);
+  assert.match(workflow, /30 6,18 \* \* 1-6/);
+  assert.match(workflow, /refresh-slot\.mjs/);
+  assert.match(workflow, /refresh-publish\.sh/);
+  assert.match(workflow, /statuses: write/);
   assert.match(workflow, /dry_run/);
   assert.match(workflow, /--from-bitrix/);
   assert.doesNotMatch(workflow, /17 \* \* \* \*/);
   assert.doesNotMatch(workflow, /AIza|deal_id/);
+  const publish = readFileSync(new URL('../../scripts/refresh-publish.sh', import.meta.url), 'utf8');
+  assert.match(publish, /\.state \+ " " \+ \.context/);
+  assert.match(publish, /commits\/\$\{EXPECTED_SHA\}\/statuses/);
+  assert.doesNotMatch(publish, /--jq '\.sha'/);
+});
+
+test('a backup slot does nothing after a successful refresh, including one that started early', () => {
+  const ten = slotFor(new Date('2026-12-10T07:40:00Z'));
+  assert.equal(ten.name, '10:00');
+  assert.equal(ten.start.toISOString(), '2026-12-10T06:00:00.000Z');
+  const evening = slotFor(new Date('2026-12-10T18:10:00Z'));
+  assert.equal(evening.name, '22:00');
+  assert.equal(evening.start.toISOString(), '2026-12-10T18:00:00.000Z');
+  const afterMidnight = slotFor(new Date('2026-12-10T20:20:00Z'));
+  assert.equal(afterMidnight.name, '22:00');
+  assert.equal(afterMidnight.start.toISOString(), '2026-12-10T18:00:00.000Z');
+  assert.equal(slotFor(new Date('2026-12-10T05:51:00Z')), null);
+  const runs = [{
+    databaseId: 10,
+    conclusion: 'success',
+    status: 'completed',
+    updatedAt: '2026-12-10T05:51:00.000Z',
+  }];
+  assert.equal(alreadyRefreshed(runs, ten.start, 99), true);
+  assert.equal(alreadyRefreshed(runs, evening.start, 99), false);
+  assert.equal(alreadyRefreshed([{ ...runs[0], databaseId: 99 }], ten.start, 99), false);
+  assert.equal(alreadyRefreshed([{ ...runs[0], conclusion: 'failure' }], ten.start, 99), false);
 });
 
 test('without the secret, --from-bitrix does nothing and does not change the file', () => {
