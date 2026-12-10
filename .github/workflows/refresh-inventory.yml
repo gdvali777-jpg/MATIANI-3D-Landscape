@@ -2,18 +2,27 @@ name: Refresh inventory from Bitrix
 
 # Reads apartment status and price from the Bitrix24 catalog (MATIANI section).
 # When the catalog changed, opens a pull request that contains only
-# public/data/apartments.json and squash-merges it after UI smoke passes.
-# A direct push to main is not used: the branch ruleset requires a pull request.
-# A pull request opened with this workflow's token starts pr-smoke.yml in the
-# action_required state, and that run never executes. UI smoke therefore runs
-# here, via workflow_call, on the inventory branch. That result is the gate.
+# public/data/apartments.json. UI smoke runs in this workflow, on that
+# commit, via workflow_call. A pull request opened with this token starts
+# pr-smoke.yml in the action_required state, and that run never executes,
+# so it is not the gate.
+# After smoke passes on the same commit, this workflow records a commit
+# status named "UI smoke", squash-merges through the API, and starts the
+# Pages deploy. The create-status response has no commit SHA; the status is
+# read back from the commit before the merge, and the merge is confirmed
+# from the pull request itself.
 # Needs the repository secret BITRIX_WEBHOOK_URL. Without it the job does nothing.
 # The script only calls Bitrix list/get methods.
-# 10:00 and 22:00 Asia/Tbilisi, Monday–Saturday. Sunday is off. Tbilisi is UTC+4.
+# 10:00 and 22:00 Asia/Tbilisi, Monday–Saturday, plus backups for up to two
+# hours. A backup does nothing when that slot already succeeded. Sunday is off.
+# Tbilisi is UTC+4.
 
 on:
   schedule:
-    - cron: '0 6,18 * * 1-6'
+    - cron: '0 6,18 * * 1-6'       # 10:00 and 22:00 Asia/Tbilisi
+    - cron: '30 6,18 * * 1-6'      # +30 minutes
+    - cron: '0,30 7,19 * * 1-6'    # +60 and +90 minutes
+    - cron: '0 8,20 * * 1-6'       # +120 minutes
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,6 +34,7 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  statuses: write
 
 concurrency:
   group: refresh-inventory
@@ -37,6 +47,7 @@ jobs:
       changed: ${{ steps.publish.outputs.changed }}
       branch: ${{ steps.publish.outputs.branch }}
       pr: ${{ steps.publish.outputs.pr }}
+      sha: ${{ steps.publish.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,10 +57,20 @@ jobs:
         with:
           node-version: 22
 
+      - name: Skip when this slot already succeeded
+        id: slot
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/refresh-slot.mjs
+
       - name: Check data tests
+        if: steps.slot.outputs.skip != 'true'
         run: node --test tests/data/*.test.mjs
 
       - name: Read Bitrix and update the data file
+        if: steps.slot.outputs.skip != 'true'
         env:
           BITRIX_WEBHOOK_URL: ${{ secrets.BITRIX_WEBHOOK_URL }}
         run: |
@@ -61,66 +82,42 @@ jobs:
 
       - name: Open a pull request
         id: publish
-        if: ${{ inputs.dry_run != true }}
+        if: steps.slot.outputs.skip != 'true' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/refresh-publish.sh open
+
+      - name: Note a failed refresh
+        if: failure()
         run: |
-          set -euo pipefail
-          if git diff --quiet -- public/data/apartments.json; then
-            echo "No changes in Bitrix."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          extra=$(git status --porcelain | grep -v 'public/data/apartments.json$' || true)
-          if [ -n "$extra" ]; then
-            echo "Refusing to publish because files other than public/data/apartments.json changed:"
-            echo "$extra"
-            exit 1
-          fi
-          stamp=$(TZ=Asia/Tbilisi date +%Y-%m-%d-%H%M%S)
-          branch="inventory/${stamp}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git add public/data/apartments.json
-          git commit -m "Refresh Matiani inventory from Bitrix (${stamp:0:10})"
-          git push -u origin "$branch"
-          url=$(gh pr create --base main --head "$branch" \
-            --title "Refresh Matiani inventory from Bitrix" \
-            --body "Automated inventory refresh. The only file in this pull request is \`public/data/apartments.json\`. UI smoke runs in this workflow before merge.")
-          echo "Opened $url"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          echo "pr=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Inventory refresh failed"
+            echo "The catalog was not merged. The error is in the failed step above. Bitrix was only read."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
     needs: refresh
-    if: needs.refresh.outputs.changed == 'true'
+    if: needs.refresh.result == 'success' && needs.refresh.outputs.changed == 'true'
     uses: ./.github/workflows/pr-smoke.yml
     with:
-      ref: ${{ needs.refresh.outputs.branch }}
+      ref: ${{ needs.refresh.outputs.sha }}
 
   merge:
     needs: [refresh, smoke]
-    if: needs.refresh.outputs.changed == 'true'
+    if: always() && needs.refresh.result == 'success' && needs.refresh.outputs.changed == 'true' && needs.smoke.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Merge the inventory pull request and deploy
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Record UI smoke, merge, and deploy
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_URL: ${{ needs.refresh.outputs.pr }}
-        run: |
-          set -euo pipefail
-          number="${PR_URL##*/}"
-          merged=$(gh api "repos/${GH_REPO}/pulls/${number}" --jq .merged)
-          if [ "$merged" != "true" ]; then
-            gh api --method PUT "repos/${GH_REPO}/pulls/${number}/merge" \
-              -f merge_method=squash \
-              -f commit_title="Refresh Matiani inventory from Bitrix" \
-              -f commit_message="Automated inventory refresh. The only file is public/data/apartments.json."
-          fi
-          branch=$(gh api "repos/${GH_REPO}/pulls/${number}" --jq .head.ref)
-          gh api --method DELETE "repos/${GH_REPO}/git/refs/heads/${branch}" || true
-          # A merge made with the workflow token does not start other workflows, so start the deploy here.
-          gh workflow run pages.yml --ref main
+          EXPECTED_SHA: ${{ needs.refresh.outputs.sha }}
+          SMOKE_SHA: ${{ needs.smoke.outputs.sha }}
+          SMOKE_PASSED: '1'
+          SMOKE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/refresh-publish.sh finish
