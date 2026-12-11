@@ -1,3 +1,4 @@
+import { addLangs } from './i18n-rtl.js';
 // Matiani by Biograpi Living. Measurements and wording for the site live in this file.
 // Counts are from the biograpi.ge catalogue and the SA sheet; levels from the info card.
 // Floors -1 to 5 are commercial, parking and offices: they are drawn as the podium only.
@@ -88,3 +89,5 @@ export function plateOf(floor) {
   const f = Number(floor);
   return Object.keys(PROJECT.plates).find((k) => PROJECT.plates[k].includes(f)) || null;
 }
+
+addLangs(PROJECT);
