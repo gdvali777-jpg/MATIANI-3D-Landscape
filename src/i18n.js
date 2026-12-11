@@ -76,6 +76,7 @@ export const STRINGS = {
     viewportAria: '3D ხედი. გადაათრიე დასატრიალებლად, ორი თითით ან სქროლით — მასშტაბი.',
     langToEn: 'EN, ინგლისურზე გადართვა',
     langToKa: 'ქართულზე გადართვა',
+    langMenu: 'ენა',
     projectName: 'მატიანი',
     minShort: 'წთ',
     spinPrev: 'წინა კადრი', spinNext: 'შემდეგი კადრი',
@@ -189,6 +190,7 @@ export const STRINGS = {
     viewportAria: '3D view. Drag to orbit, pinch or scroll to zoom.',
     langToEn: 'Switch to English',
     langToKa: 'Switch to Georgian',
+    langMenu: 'Language',
     projectName: 'Matiani',
     minShort: 'min',
     spinPrev: 'Previous frame', spinNext: 'Next frame',
@@ -302,6 +304,7 @@ export const STRINGS = {
     viewportAria: '3D-вид. Тяните, чтобы повернуть, двумя пальцами или колесом — масштаб.',
     langToEn: 'Переключить на английский',
     langToKa: 'Переключить на грузинский',
+    langMenu: 'Язык',
     projectName: 'Матиани',
     minShort: 'мин',
     spinPrev: 'Предыдущий кадр', spinNext: 'Следующий кадр',
@@ -341,7 +344,14 @@ export const STRINGS = {
     poiCat: { park: 'Парк', metro: 'Метро', school: 'Учёба', bus: 'Остановка', health: 'Клиника', bank: 'Банк', shop: 'Супермаркет', pharmacy: 'Аптека', kinder: 'Детский сад', church: 'Церковь' },
   },
 };
-const LANGS = ['ka', 'en', 'ru'];
+export const LANGS = ['ka', 'en', 'ru'];
+// Each language is named in itself, so a visitor finds their own whatever the page shows.
+export const LANG_NAMES = { ka: 'ქართული', en: 'English', ru: 'Русский' };
+// First visit with no ?lang and no saved choice: a browser set to Russian opens in Russian.
+export function browserLang(nav = typeof navigator === 'undefined' ? null : navigator) {
+  const first = (nav && ((nav.languages && nav.languages[0]) || nav.language)) || '';
+  return /^ru\b/i.test(first) ? 'ru' : 'ka';
+}
 function storedLang() {
   try { return localStorage.getItem('matiani-lang'); } catch { return null; }
 }
@@ -350,7 +360,7 @@ function initialLang() {
   const fromUrl = new URLSearchParams(location.search).get('lang');
   const saved = storedLang();
   if (saved && !LANGS.includes(saved)) { try { localStorage.removeItem('matiani-lang'); } catch { /* private mode */ } }
-  const pick = LANGS.includes(fromUrl) ? fromUrl : (LANGS.includes(saved) ? saved : 'ka');
+  const pick = LANGS.includes(fromUrl) ? fromUrl : (LANGS.includes(saved) ? saved : browserLang());
   return pick;
 }
 let lang = initialLang();
