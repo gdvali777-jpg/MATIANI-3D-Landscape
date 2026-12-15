@@ -1,12 +1,31 @@
 import { defineConfig } from 'vite';
-import { STRINGS } from './src/i18n.js';
+import { AR_ENABLED, STRINGS } from './src/i18n.js';
 
 // Pre-render the Georgian UI strings into index.html so text paints before JS runs.
 const prefillI18n = () => ({
   name: 'prefill-i18n',
   transformIndexHtml(html) {
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    return html.replace(/data-i18n="([\w]+)"([^>]*)><\/(\w+)>/g, (m, k, rest, tag) => `data-i18n="${k}"${rest}>${esc(STRINGS.ka[k] ?? '')}</${tag}>`);
+    const withFlag = html.replaceAll('__AR_ENABLED__', AR_ENABLED ? 'true' : 'false');
+    return withFlag.replace(/data-i18n="([\w]+)"([^>]*)><\/(\w+)>/g, (m, k, rest, tag) => `data-i18n="${k}"${rest}>${esc(STRINGS.ka[k] ?? '')}</${tag}>`);
+  },
+});
+
+// GitHub Pages has no redirect rules. /ar/ is not a built page, so answer 404 in dev too.
+const arabicPathGone = () => ({
+  name: 'arabic-path-gone',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (AR_ENABLED) { next(); return; }
+      const path = (req.url || '').split('?')[0];
+      if (path === '/ar' || path.startsWith('/ar/')) {
+        res.statusCode = 404;
+        res.setHeader('content-type', 'text/plain; charset=utf-8');
+        res.end('Not found');
+        return;
+      }
+      next();
+    });
   },
 });
 
@@ -33,7 +52,7 @@ const PAGES_BASE = '/';
 
 export default defineConfig({
   base: PAGES_BASE,
-  plugins: [prefillI18n(), inlineCss()],
+  plugins: [prefillI18n(), arabicPathGone(), inlineCss()],
   build: { target: 'es2020', assetsInlineLimit: 0, chunkSizeWarningLimit: 900,
     rollupOptions: { output: { manualChunks: { three: ['three'] } } } },
 });

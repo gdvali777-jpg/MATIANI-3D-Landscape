@@ -29,20 +29,22 @@
         if (matchMedia('(max-width: 768px)').matches && sessionStorage.getItem('matiani-overview') !== 'open')
           document.documentElement.classList.add('overview-shut');
       } catch (e) {}
+      var AR_ENABLED = __AR_ENABLED__;
       var q = location.search;
-      var bl = (q.match(/(?:^|[?&])lang=(ka|en|ru|he|ar)(?:&|$)/) || [])[1];
+      var langRe = AR_ENABLED ? '(ka|en|ru|he|ar)' : '(ka|en|ru|he)';
+      var bl = (q.match(new RegExp('(?:^|[?&])lang=' + langRe + '(?:&|$)')) || [])[1];
       if (!bl) {
         try {
           var saved = localStorage.getItem('matiani-lang');
-          if (saved === 'ka' || saved === 'en' || saved === 'ru' || saved === 'he' || saved === 'ar') bl = saved;
+          if (saved === 'ka' || saved === 'en' || saved === 'ru' || saved === 'he' || (AR_ENABLED && saved === 'ar')) bl = saved;
           else {
             var nl = (navigator.languages && navigator.languages[0]) || navigator.language || '';
-            bl = /^ru\b/i.test(nl) ? 'ru' : /^(he|iw)\b/i.test(nl) ? 'he' : /^ar\b/i.test(nl) ? 'ar' : '';
+            bl = /^ru\b/i.test(nl) ? 'ru' : /^(he|iw)\b/i.test(nl) ? 'he' : (AR_ENABLED && /^ar\b/i.test(nl)) ? 'ar' : '';
           }
         } catch (e) { bl = ''; }
       }
       if (bl && bl !== 'ka') document.documentElement.lang = bl;
-      if (bl === 'he' || bl === 'ar') document.documentElement.dir = 'rtl';
+      if (bl === 'he' || (AR_ENABLED && bl === 'ar')) document.documentElement.dir = 'rtl';
       var explicitRender = /(?:^|[?&])(?:view=render|mode=render)(?:&|$)/.test(q);
       var deep3d = /(?:^|[?&])view=3d(?:&|$)/.test(q)
         || /(?:^|[?&])(?:apt|tower|floor)=[^&]/.test(q)
